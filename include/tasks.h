@@ -121,10 +121,24 @@ public:
     // Task deletion.
     bool deleteTask(int taskId, std::string* errorMessage = nullptr);
 
+    // Persistent text-file storage (format: id|title|description|assignedUserId|status|createdAt).
+    bool saveToFile(const std::string& filePath = DEFAULT_TASKS_FILE,
+                    std::string* errorMessage = nullptr) const;
+    bool loadFromFile(const std::string& filePath = DEFAULT_TASKS_FILE,
+                      std::string* errorMessage = nullptr);
+
 private:
     std::vector<Task> tasks_;
     int nextId_ = 1;
 };
+
+// Interactive console menu for Task Creation and Management.
+// Accepts custom streams for testing and easy integration into main.cpp.
+void runTaskManagementMenu(TaskManager& manager,
+                           const UserValidator& userValidator = nullptr,
+                           const std::string& dataFilePath = DEFAULT_TASKS_FILE,
+                           std::istream& in = std::cin,
+                           std::ostream& out = std::cout);
 
 }  // namespace grupi10
 

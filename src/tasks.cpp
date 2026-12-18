@@ -2,9 +2,15 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
+#include <unordered_set>
 
 namespace grupi10 {
 
@@ -40,6 +46,134 @@ std::string formatAssignedUser(int userId) {
     return "User #" + std::to_string(userId);
 }
 
+bool parseStrictInt(const std::string& raw, int& outValue) {
+    const std::string text = trimWhitespace(raw);
+    if (text.empty()) {
+        return false;
+    }
+
+    errno = 0;
+    char* endPtr = nullptr;
+    const long parsed = std::strtol(text.c_str(), &endPtr, 10);
+    if (errno == ERANGE || endPtr != text.c_str() + text.size()) {
+        return false;
+    }
+    if (parsed < std::numeric_limits<int>::min() ||
+        parsed > std::numeric_limits<int>::max()) {
+        return false;
+    }
+
+    outValue = static_cast<int>(parsed);
+    return true;
+}
+
+bool isValidDateString(const std::string& date) {
+    if (date.empty()) {
+        return true;
+    }
+    if (date.size() != 10 || date[4] != '-' || date[7] != '-') {
+        return false;
+    }
+    for (std::size_t i = 0; i < date.size(); ++i) {
+        if (i == 4 || i == 7) {
+            continue;
+        }
+        if (!std::isdigit(static_cast<unsigned char>(date[i]))) {
+            return false;
+        }
+    }
+    int month = 0;
+    int day = 0;
+    if (!parseStrictInt(date.substr(5, 2), month) ||
+        !parseStrictInt(date.substr(8, 2), day)) {
+        return false;
+    }
+    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+}
+
+std::string escapeField(const std::string& value) {
+    std::string escaped;
+    escaped.reserve(value.size());
+    for (char ch : value) {
+        switch (ch) {
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '|':
+                escaped += "\\|";
+                break;
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            default:
+                escaped += ch;
+                break;
+        }
+    }
+    return escaped;
+}
+
+bool splitEscapedLine(const std::string& line, std::vector<std::string>& outFields) {
+    outFields.clear();
+    std::string current;
+    bool escaping = false;
+
+    for (char ch : line) {
+        if (escaping) {
+            switch (ch) {
+                case '\\':
+                    current += '\\';
+                    break;
+                case '|':
+                    current += '|';
+                    break;
+                case 'n':
+                    current += '\n';
+                    break;
+                case 'r':
+                    current += '\r';
+                    break;
+                default:
+                    return false;
+            }
+            escaping = false;
+        } else if (ch == '\\') {
+            escaping = true;
+        } else if (ch == '|') {
+            outFields.push_back(current);
+            current.clear();
+        } else {
+            current += ch;
+        }
+    }
+
+    if (escaping) {
+        return false;
+    }
+    outFields.push_back(current);
+    return true;
+}
+
+bool readLineSafe(std::istream& in, std::string& outLine) {
+    return static_cast<bool>(std::getline(in, outLine));
+}
+
+bool promptInt(std::istream& in, std::ostream& out, const std::string& prompt, int& outValue) {
+    out << prompt;
+    std::string line;
+    if (!readLineSafe(in, line)) {
+        return false;
+    }
+    if (!parseStrictInt(line, outValue)) {
+        out << "Invalid number. Please enter a valid integer.\n";
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 std::string statusToString(TaskStatus status) {
@@ -55,7 +189,7 @@ std::string statusToString(TaskStatus status) {
 }
 
 bool stringToStatus(const std::string& text, TaskStatus& outStatus) {
-    const std::string normalized = toLowerCopy(text);
+    const std::string normalized = toLowerCopy(trimWhitespace(text));
     if (normalized == "pending" || normalized == "1") {
         outStatus = TaskStatus::Pending;
         return true;
@@ -452,6 +586,392 @@ bool TaskManager::deleteTask(int taskId, std::string* errorMessage) {
     }
     tasks_.erase(it);
     return true;
+}
+
+bool TaskManager::saveToFile(const std::string& filePath, std::string* errorMessage) const {
+    const std::string cleanedPath = trimWhitespace(filePath);
+    if (cleanedPath.empty()) {
+        setError(errorMessage, "File path cannot be empty.");
+        return false;
+    }
+
+    const std::filesystem::path targetPath(cleanedPath);
+    if (targetPath.has_parent_path()) {
+        std::error_code dirError;
+        std::filesystem::create_directories(targetPath.parent_path(), dirError);
+        if (dirError) {
+            setError(errorMessage, "Failed to create data directory: " + dirError.message());
+            return false;
+        }
+    }
+
+    const std::filesystem::path tempPath(cleanedPath + ".tmp");
+    std::ofstream outFile(tempPath, std::ios::out | std::ios::trunc);
+    if (!outFile.is_open()) {
+        setError(errorMessage, "Failed to open temporary file for writing: " + tempPath.string());
+        return false;
+    }
+
+    outFile << "# id|title|description|assignedUserId|status|createdAt\n";
+    for (const Task& task : tasks_) {
+        outFile << task.id << '|'
+                << escapeField(task.title) << '|'
+                << escapeField(task.description) << '|'
+                << task.assignedUserId << '|'
+                << statusToString(task.status) << '|'
+                << escapeField(task.createdAt) << '\n';
+    }
+
+    outFile.flush();
+    if (!outFile.good()) {
+        outFile.close();
+        std::error_code removeError;
+        std::filesystem::remove(tempPath, removeError);
+        setError(errorMessage, "Failed while writing task data to disk.");
+        return false;
+    }
+    outFile.close();
+
+    std::error_code renameError;
+    std::filesystem::rename(tempPath, targetPath, renameError);
+    if (renameError) {
+        std::error_code removeError;
+        std::filesystem::remove(tempPath, removeError);
+        setError(errorMessage, "Failed to finalize saved task file: " + renameError.message());
+        return false;
+    }
+
+    return true;
+}
+
+bool TaskManager::loadFromFile(const std::string& filePath, std::string* errorMessage) {
+    const std::string cleanedPath = trimWhitespace(filePath);
+    if (cleanedPath.empty()) {
+        setError(errorMessage, "File path cannot be empty.");
+        return false;
+    }
+
+    if (!std::filesystem::exists(cleanedPath)) {
+        // First run before any tasks are saved: keep existing state unchanged.
+        return true;
+    }
+
+    std::ifstream inFile(cleanedPath);
+    if (!inFile.is_open()) {
+        setError(errorMessage, "Failed to open task file for reading: " + cleanedPath);
+        return false;
+    }
+
+    std::vector<Task> loadedTasks;
+    std::unordered_set<int> seenIds;
+    int maxId = 0;
+    std::size_t lineNumber = 0;
+    std::size_t skippedLines = 0;
+    std::string line;
+
+    while (std::getline(inFile, line)) {
+        ++lineNumber;
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        const std::string trimmed = trimWhitespace(line);
+        if (trimmed.empty() || trimmed[0] == '#') {
+            continue;
+        }
+
+        std::vector<std::string> fields;
+        if (!splitEscapedLine(line, fields) || fields.size() != 6) {
+            ++skippedLines;
+            continue;
+        }
+
+        int id = 0;
+        int assignedUserId = 0;
+        TaskStatus status = TaskStatus::Pending;
+
+        if (!parseStrictInt(fields[0], id) || !isValidTaskId(id) ||
+            seenIds.find(id) != seenIds.end()) {
+            ++skippedLines;
+            continue;
+        }
+
+        const std::string title = trimWhitespace(fields[1]);
+        if (title.empty()) {
+            ++skippedLines;
+            continue;
+        }
+
+        if (!parseStrictInt(fields[3], assignedUserId) || assignedUserId < 0) {
+            ++skippedLines;
+            continue;
+        }
+
+        if (!stringToStatus(fields[4], status)) {
+            ++skippedLines;
+            continue;
+        }
+
+        const std::string createdAt = trimWhitespace(fields[5]);
+        if (!isValidDateString(createdAt)) {
+            ++skippedLines;
+            continue;
+        }
+
+        Task task;
+        task.id = id;
+        task.title = title;
+        task.description = trimWhitespace(fields[2]);
+        task.assignedUserId = assignedUserId;
+        task.status = status;
+        task.createdAt = createdAt;
+
+        seenIds.insert(id);
+        loadedTasks.push_back(task);
+        if (id > maxId) {
+            maxId = id;
+        }
+    }
+
+    if (inFile.bad()) {
+        setError(errorMessage, "I/O error while reading task file: " + cleanedPath);
+        return false;
+    }
+
+    tasks_ = std::move(loadedTasks);
+    nextId_ = maxId + 1;
+
+    if (skippedLines > 0) {
+        setError(errorMessage,
+                 "Warning: skipped " + std::to_string(skippedLines) +
+                     " invalid line(s) while loading " + cleanedPath +
+                     " (processed " + std::to_string(lineNumber) + " line(s)).");
+    }
+
+    return true;
+}
+
+void runTaskManagementMenu(TaskManager& manager,
+                           const UserValidator& userValidator,
+                           const std::string& dataFilePath,
+                           std::istream& in,
+                           std::ostream& out) {
+    while (true) {
+        out << "\n=== Task Management Menu ===\n"
+            << "1. Create Task\n"
+            << "2. Display All Tasks\n"
+            << "3. Search Task by ID\n"
+            << "4. Search Tasks by Title\n"
+            << "5. Update Task\n"
+            << "6. Update Task Status\n"
+            << "7. Delete Task\n"
+            << "8. Save Tasks\n"
+            << "0. Back\n"
+            << "Select an option: ";
+
+        std::string choiceLine;
+        if (!readLineSafe(in, choiceLine)) {
+            out << "\nInput closed. Exiting Task Management menu.\n";
+            return;
+        }
+
+        int choice = -1;
+        if (!parseStrictInt(choiceLine, choice)) {
+            out << "Invalid choice. Please enter a number between 0 and 8.\n";
+            continue;
+        }
+
+        if (choice == 0) {
+            return;
+        }
+
+        switch (choice) {
+            case 1: {
+                std::string title;
+                std::string description;
+                std::string userIdLine;
+                std::string statusLine;
+
+                out << "Enter task title: ";
+                if (!readLineSafe(in, title)) return;
+                out << "Enter task description: ";
+                if (!readLineSafe(in, description)) return;
+                out << "Enter assigned user ID (0 for unassigned): ";
+                if (!readLineSafe(in, userIdLine)) return;
+
+                int assignedUserId = 0;
+                if (!trimWhitespace(userIdLine).empty() &&
+                    !parseStrictInt(userIdLine, assignedUserId)) {
+                    out << "Error: Assigned user ID must be a valid integer.\n";
+                    break;
+                }
+
+                out << "Initial status [1=Pending, 2=In Progress, 3=Completed] (Enter for Pending): ";
+                if (!readLineSafe(in, statusLine)) return;
+
+                TaskStatus initialStatus = TaskStatus::Pending;
+                if (!trimWhitespace(statusLine).empty() &&
+                    !stringToStatus(statusLine, initialStatus)) {
+                    out << "Error: Invalid status selection.\n";
+                    break;
+                }
+
+                std::string error;
+                int createdId = 0;
+                if (manager.createTask(title, description, assignedUserId,
+                                       initialStatus, userValidator, &error, &createdId)) {
+                    out << "Task created successfully with ID #" << createdId << ".\n";
+                } else {
+                    out << "Error: " << error << '\n';
+                }
+                break;
+            }
+            case 2: {
+                manager.displayAllTasks(out);
+                break;
+            }
+            case 3: {
+                int taskId = 0;
+                if (!promptInt(in, out, "Enter task ID to search: ", taskId)) {
+                    break;
+                }
+                const Task* task = manager.findTaskById(taskId);
+                if (task == nullptr) {
+                    out << "No task found with ID #" << taskId << ".\n";
+                } else {
+                    manager.displayTaskDetails(*task, out);
+                }
+                break;
+            }
+            case 4: {
+                std::string query;
+                out << "Enter title keyword to search: ";
+                if (!readLineSafe(in, query)) return;
+                const std::vector<Task> matches = manager.searchTasksByTitle(query);
+                if (matches.empty()) {
+                    out << "No tasks matched \"" << trimWhitespace(query) << "\".\n";
+                } else {
+                    manager.displayTasks(matches, "Search Results", out);
+                }
+                break;
+            }
+            case 5: {
+                int taskId = 0;
+                if (!promptInt(in, out, "Enter task ID to update: ", taskId)) {
+                    break;
+                }
+                const Task* existing = manager.findTaskById(taskId);
+                if (existing == nullptr) {
+                    out << "No task found with ID #" << taskId << ".\n";
+                    break;
+                }
+
+                manager.displayTaskDetails(*existing, out);
+                out << "Leave a field empty to keep its current value.\n";
+
+                std::string newTitle;
+                std::string newDescription;
+                std::string newUserIdLine;
+                std::string newStatusLine;
+
+                out << "New title: ";
+                if (!readLineSafe(in, newTitle)) return;
+                out << "New description: ";
+                if (!readLineSafe(in, newDescription)) return;
+                out << "New assigned user ID (0 for unassigned): ";
+                if (!readLineSafe(in, newUserIdLine)) return;
+                out << "New status [1=Pending, 2=In Progress, 3=Completed]: ";
+                if (!readLineSafe(in, newStatusLine)) return;
+
+                const std::string finalTitle =
+                    trimWhitespace(newTitle).empty() ? existing->title : newTitle;
+                const std::string finalDescription =
+                    trimWhitespace(newDescription).empty() ? existing->description : newDescription;
+
+                int finalUserId = existing->assignedUserId;
+                if (!trimWhitespace(newUserIdLine).empty() &&
+                    !parseStrictInt(newUserIdLine, finalUserId)) {
+                    out << "Error: Assigned user ID must be a valid integer.\n";
+                    break;
+                }
+
+                TaskStatus finalStatus = existing->status;
+                if (!trimWhitespace(newStatusLine).empty() &&
+                    !stringToStatus(newStatusLine, finalStatus)) {
+                    out << "Error: Invalid status selection.\n";
+                    break;
+                }
+
+                std::string error;
+                if (manager.updateTask(taskId, finalTitle, finalDescription,
+                                       finalUserId, finalStatus, userValidator, &error)) {
+                    out << "Task #" << taskId << " updated successfully.\n";
+                } else {
+                    out << "Error: " << error << '\n';
+                }
+                break;
+            }
+            case 6: {
+                int taskId = 0;
+                if (!promptInt(in, out, "Enter task ID to change status: ", taskId)) {
+                    break;
+                }
+                std::string statusLine;
+                out << "Enter new status [1=Pending, 2=In Progress, 3=Completed]: ";
+                if (!readLineSafe(in, statusLine)) return;
+
+                std::string error;
+                if (manager.updateTaskStatusFromString(taskId, statusLine, &error)) {
+                    out << "Status updated for task #" << taskId << ".\n";
+                } else {
+                    out << "Error: " << error << '\n';
+                }
+                break;
+            }
+            case 7: {
+                int taskId = 0;
+                if (!promptInt(in, out, "Enter task ID to delete: ", taskId)) {
+                    break;
+                }
+                const Task* existing = manager.findTaskById(taskId);
+                if (existing == nullptr) {
+                    out << "No task found with ID #" << taskId << ".\n";
+                    break;
+                }
+
+                manager.displayTaskDetails(*existing, out);
+                std::string confirm;
+                out << "Are you sure you want to delete this task? (y/n): ";
+                if (!readLineSafe(in, confirm)) return;
+
+                const std::string normalizedConfirm = toLowerCopy(trimWhitespace(confirm));
+                if (normalizedConfirm != "y" && normalizedConfirm != "yes") {
+                    out << "Deletion cancelled.\n";
+                    break;
+                }
+
+                std::string error;
+                if (manager.deleteTask(taskId, &error)) {
+                    out << "Task #" << taskId << " deleted successfully.\n";
+                } else {
+                    out << "Error: " << error << '\n';
+                }
+                break;
+            }
+            case 8: {
+                std::string error;
+                if (manager.saveToFile(dataFilePath, &error)) {
+                    out << "Tasks saved successfully to " << dataFilePath << ".\n";
+                } else {
+                    out << "Error: " << error << '\n';
+                }
+                break;
+            }
+            default: {
+                out << "Invalid choice. Please enter a number between 0 and 8.\n";
+                break;
+            }
+        }
+    }
 }
 
 }  // namespace grupi10
