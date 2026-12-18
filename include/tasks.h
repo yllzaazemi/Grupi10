@@ -109,6 +109,18 @@ public:
                           const UserValidator& userValidator = nullptr,
                           std::string* errorMessage = nullptr);
 
+    // Status management.
+    bool getTaskStatus(int taskId, TaskStatus& outStatus) const;
+    bool updateTaskStatus(int taskId,
+                          TaskStatus newStatus,
+                          std::string* errorMessage = nullptr);
+    bool updateTaskStatusFromString(int taskId,
+                                    const std::string& statusText,
+                                    std::string* errorMessage = nullptr);
+
+    // Task deletion.
+    bool deleteTask(int taskId, std::string* errorMessage = nullptr);
+
 private:
     std::vector<Task> tasks_;
     int nextId_ = 1;

@@ -402,4 +402,56 @@ bool TaskManager::assignTaskToUser(int taskId,
     return true;
 }
 
+bool TaskManager::getTaskStatus(int taskId, TaskStatus& outStatus) const {
+    const Task* task = findTaskById(taskId);
+    if (task == nullptr) {
+        return false;
+    }
+    outStatus = task->status;
+    return true;
+}
+
+bool TaskManager::updateTaskStatus(int taskId,
+                                   TaskStatus newStatus,
+                                   std::string* errorMessage) {
+    Task* task = findTaskById(taskId);
+    if (task == nullptr) {
+        setError(errorMessage, "Task with ID " + std::to_string(taskId) + " was not found.");
+        return false;
+    }
+    if (!isValidStatus(newStatus)) {
+        setError(errorMessage, "Invalid task status.");
+        return false;
+    }
+    task->status = newStatus;
+    return true;
+}
+
+bool TaskManager::updateTaskStatusFromString(int taskId,
+                                             const std::string& statusText,
+                                             std::string* errorMessage) {
+    TaskStatus parsedStatus = TaskStatus::Pending;
+    if (!stringToStatus(trimWhitespace(statusText), parsedStatus)) {
+        setError(errorMessage,
+                 "Invalid status. Use Pending (1), In Progress (2), or Completed (3).");
+        return false;
+    }
+    return updateTaskStatus(taskId, parsedStatus, errorMessage);
+}
+
+bool TaskManager::deleteTask(int taskId, std::string* errorMessage) {
+    if (!isValidTaskId(taskId)) {
+        setError(errorMessage, "Task ID must be a positive integer.");
+        return false;
+    }
+    const auto it = std::find_if(tasks_.begin(), tasks_.end(),
+                                 [taskId](const Task& task) { return task.id == taskId; });
+    if (it == tasks_.end()) {
+        setError(errorMessage, "Task with ID " + std::to_string(taskId) + " was not found.");
+        return false;
+    }
+    tasks_.erase(it);
+    return true;
+}
+
 }  // namespace grupi10
