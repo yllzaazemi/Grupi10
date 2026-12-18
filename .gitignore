@@ -1,0 +1,15 @@
+# Build artifacts
+task-manager
+task-manager.exe
+*.exe
+*.o
+*.obj
+*.out
+
+# IDE / OS files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Generated reports
+data/report.txt
