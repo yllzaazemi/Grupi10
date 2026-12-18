@@ -17,6 +17,29 @@ std::string toLowerCopy(const std::string& text) {
     return lowered;
 }
 
+void setError(std::string* errorMessage, const std::string& message) {
+    if (errorMessage != nullptr) {
+        *errorMessage = message;
+    }
+}
+
+std::string truncateForColumn(const std::string& text, std::size_t maxWidth) {
+    if (text.size() <= maxWidth) {
+        return text;
+    }
+    if (maxWidth <= 3) {
+        return text.substr(0, maxWidth);
+    }
+    return text.substr(0, maxWidth - 3) + "...";
+}
+
+std::string formatAssignedUser(int userId) {
+    if (userId == 0) {
+        return "Unassigned";
+    }
+    return "User #" + std::to_string(userId);
+}
+
 }  // namespace
 
 std::string statusToString(TaskStatus status) {
@@ -55,6 +78,18 @@ bool isValidStatus(TaskStatus status) {
            status == TaskStatus::Completed;
 }
 
+std::string trimWhitespace(const std::string& text) {
+    std::size_t start = 0;
+    while (start < text.size() && std::isspace(static_cast<unsigned char>(text[start]))) {
+        ++start;
+    }
+    std::size_t end = text.size();
+    while (end > start && std::isspace(static_cast<unsigned char>(text[end - 1]))) {
+        --end;
+    }
+    return text.substr(start, end - start);
+}
+
 std::string getCurrentDate() {
     const std::time_t now = std::time(nullptr);
     std::tm localTime{};
@@ -66,6 +101,27 @@ std::string getCurrentDate() {
     std::ostringstream oss;
     oss << std::put_time(&localTime, "%Y-%m-%d");
     return oss.str();
+}
+
+bool isValidTaskId(int taskId) {
+    return taskId > 0;
+}
+
+bool isValidTaskTitle(const std::string& title) {
+    return !trimWhitespace(title).empty();
+}
+
+bool isValidAssignedUserId(int userId, const UserValidator& userValidator,
+                           std::string* errorMessage) {
+    if (userId < 0) {
+        setError(errorMessage, "Assigned user ID cannot be negative (use 0 for unassigned).");
+        return false;
+    }
+    if (userId > 0 && userValidator && !userValidator(userId)) {
+        setError(errorMessage, "Assigned user ID " + std::to_string(userId) + " does not exist.");
+        return false;
+    }
+    return true;
 }
 
 int TaskManager::generateNextId() const {
@@ -83,6 +139,134 @@ std::size_t TaskManager::getTaskCount() const {
 
 const std::vector<Task>& TaskManager::getAllTasks() const {
     return tasks_;
+}
+
+bool TaskManager::createTask(const std::string& title,
+                             const std::string& description,
+                             int assignedUserId,
+                             TaskStatus initialStatus,
+                             const UserValidator& userValidator,
+                             std::string* errorMessage,
+                             int* createdTaskId) {
+    const std::string cleanedTitle = trimWhitespace(title);
+    const std::string cleanedDescription = trimWhitespace(description);
+
+    if (cleanedTitle.empty()) {
+        setError(errorMessage, "Task title cannot be empty.");
+        return false;
+    }
+    if (!isValidStatus(initialStatus)) {
+        setError(errorMessage, "Invalid initial task status.");
+        return false;
+    }
+    if (!isValidAssignedUserId(assignedUserId, userValidator, errorMessage)) {
+        return false;
+    }
+
+    int newId = nextId_;
+    while (taskExists(newId)) {
+        ++newId;
+    }
+
+    Task newTask;
+    newTask.id = newId;
+    newTask.title = cleanedTitle;
+    newTask.description = cleanedDescription;
+    newTask.assignedUserId = assignedUserId;
+    newTask.status = initialStatus;
+    newTask.createdAt = getCurrentDate();
+
+    tasks_.push_back(newTask);
+    nextId_ = newId + 1;
+
+    if (createdTaskId != nullptr) {
+        *createdTaskId = newTask.id;
+    }
+    return true;
+}
+
+bool TaskManager::addTaskWithId(const Task& task,
+                                const UserValidator& userValidator,
+                                std::string* errorMessage) {
+    if (!isValidTaskId(task.id)) {
+        setError(errorMessage, "Task ID must be a positive integer.");
+        return false;
+    }
+    if (taskExists(task.id)) {
+        setError(errorMessage, "A task with ID " + std::to_string(task.id) + " already exists.");
+        return false;
+    }
+    const std::string cleanedTitle = trimWhitespace(task.title);
+    if (cleanedTitle.empty()) {
+        setError(errorMessage, "Task title cannot be empty.");
+        return false;
+    }
+    if (!isValidStatus(task.status)) {
+        setError(errorMessage, "Invalid task status.");
+        return false;
+    }
+    if (!isValidAssignedUserId(task.assignedUserId, userValidator, errorMessage)) {
+        return false;
+    }
+
+    Task sanitized = task;
+    sanitized.title = cleanedTitle;
+    sanitized.description = trimWhitespace(task.description);
+    if (trimWhitespace(sanitized.createdAt).empty()) {
+        sanitized.createdAt = getCurrentDate();
+    } else {
+        sanitized.createdAt = trimWhitespace(sanitized.createdAt);
+    }
+
+    tasks_.push_back(sanitized);
+    if (sanitized.id >= nextId_) {
+        nextId_ = sanitized.id + 1;
+    }
+    return true;
+}
+
+void TaskManager::displayTaskDetails(const Task& task, std::ostream& out) const {
+    out << "----------------------------------------\n";
+    out << "Task ID      : " << task.id << '\n';
+    out << "Title        : " << task.title << '\n';
+    out << "Description  : " << (task.description.empty() ? "(none)" : task.description) << '\n';
+    out << "Assigned To  : " << formatAssignedUser(task.assignedUserId) << '\n';
+    out << "Status       : " << statusToString(task.status) << '\n';
+    out << "Created Date : " << (task.createdAt.empty() ? "(unknown)" : task.createdAt) << '\n';
+    out << "----------------------------------------\n";
+}
+
+void TaskManager::displayTasks(const std::vector<Task>& taskList,
+                               const std::string& heading,
+                               std::ostream& out) const {
+    out << "\n=== " << heading << " ===\n";
+    if (taskList.empty()) {
+        out << "No tasks to display.\n";
+        return;
+    }
+
+    out << std::left
+        << std::setw(6) << "ID"
+        << std::setw(28) << "Title"
+        << std::setw(14) << "Assigned"
+        << std::setw(14) << "Status"
+        << std::setw(12) << "Created" << '\n';
+    out << std::string(74, '-') << '\n';
+
+    for (const Task& task : taskList) {
+        out << std::left
+            << std::setw(6) << task.id
+            << std::setw(28) << truncateForColumn(task.title, 26)
+            << std::setw(14) << formatAssignedUser(task.assignedUserId)
+            << std::setw(14) << statusToString(task.status)
+            << std::setw(12) << (task.createdAt.empty() ? "-" : task.createdAt)
+            << '\n';
+    }
+    out << "Total: " << taskList.size() << " task(s).\n";
+}
+
+void TaskManager::displayAllTasks(std::ostream& out) const {
+    displayTasks(tasks_, "All Tasks", out);
 }
 
 }  // namespace grupi10

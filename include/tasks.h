@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <iostream>
 #include <string>
 #include <vector>
 
@@ -43,8 +44,13 @@ std::string statusToString(TaskStatus status);
 bool stringToStatus(const std::string& text, TaskStatus& outStatus);
 bool isValidStatus(TaskStatus status);
 
-// General utility helper.
+// General utility and validation helpers.
+std::string trimWhitespace(const std::string& text);
 std::string getCurrentDate();
+bool isValidTaskId(int taskId);
+bool isValidTaskTitle(const std::string& title);
+bool isValidAssignedUserId(int userId, const UserValidator& userValidator = nullptr,
+                           std::string* errorMessage = nullptr);
 
 // Manages creation, display, search, update, deletion, status changes,
 // and persistence of tasks for the Group 10 Task Management System.
@@ -56,6 +62,26 @@ public:
     bool taskExists(int taskId) const;
     std::size_t getTaskCount() const;
     const std::vector<Task>& getAllTasks() const;
+
+    // Task creation.
+    bool createTask(const std::string& title,
+                    const std::string& description,
+                    int assignedUserId,
+                    TaskStatus initialStatus = TaskStatus::Pending,
+                    const UserValidator& userValidator = nullptr,
+                    std::string* errorMessage = nullptr,
+                    int* createdTaskId = nullptr);
+
+    bool addTaskWithId(const Task& task,
+                       const UserValidator& userValidator = nullptr,
+                       std::string* errorMessage = nullptr);
+
+    // Console display.
+    void displayTaskDetails(const Task& task, std::ostream& out = std::cout) const;
+    void displayTasks(const std::vector<Task>& taskList,
+                      const std::string& heading,
+                      std::ostream& out = std::cout) const;
+    void displayAllTasks(std::ostream& out = std::cout) const;
 
 private:
     std::vector<Task> tasks_;
