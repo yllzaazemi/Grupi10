@@ -67,6 +67,10 @@ bool parseStrictInt(const std::string& raw, int& outValue) {
     return true;
 }
 
+bool isLeapYear(int year) {
+    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
 bool isValidDateString(const std::string& date) {
     if (date.empty()) {
         return true;
@@ -82,13 +86,23 @@ bool isValidDateString(const std::string& date) {
             return false;
         }
     }
+    int year = 0;
     int month = 0;
     int day = 0;
-    if (!parseStrictInt(date.substr(5, 2), month) ||
+    if (!parseStrictInt(date.substr(0, 4), year) ||
+        !parseStrictInt(date.substr(5, 2), month) ||
         !parseStrictInt(date.substr(8, 2), day)) {
         return false;
     }
-    return month >= 1 && month <= 12 && day >= 1 && day <= 31;
+    if (year < 1 || month < 1 || month > 12 || day < 1) {
+        return false;
+    }
+    static constexpr int daysInMonth[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int maxDay = daysInMonth[month - 1];
+    if (month == 2 && isLeapYear(year)) {
+        maxDay = 29;
+    }
+    return day <= maxDay;
 }
 
 std::string escapeField(const std::string& value) {
@@ -350,6 +364,10 @@ bool TaskManager::addTaskWithId(const Task& task,
         sanitized.createdAt = getCurrentDate();
     } else {
         sanitized.createdAt = trimWhitespace(sanitized.createdAt);
+        if (!isValidDateString(sanitized.createdAt)) {
+            setError(errorMessage, "Invalid creation date format. Expected YYYY-MM-DD.");
+            return false;
+        }
     }
 
     tasks_.push_back(sanitized);
