@@ -1,128 +1,103 @@
-# Task Management System
+# Task Management System – Grupi10
 
-A simple **Task Management System** developed in C++ as a group project. The application helps users organize tasks, assign responsibilities, manage deadlines, track progress, and view basic statistics.
+A console-based **Task Management System** written in C++17 as a collaborative group project by four students (Group 10). The application lets teams manage users, create and assign tasks, set priorities and deadlines, track task status and progress, search and filter tasks, generate project statistics, and persist data to disk.
 
 ## Project Overview
 
-The goal of this project is to develop a console-based application that makes task organization easier. Users can create and manage tasks, assign them to team members, set priorities and deadlines, and monitor task completion.
+This application unifies four modular C++ components under the shared `grupi10` namespace:
 
-The project is developed collaboratively by four students using C++ and GitHub.
+1. **User Management** (`include/users.h`, `src/users.cpp`) – Manage team members (add, view, search, update, delete, save/load).
+2. **Task Management** (`include/tasks.h`, `src/tasks.cpp`) – Create, view, edit, delete, search, assign tasks to users, and update task status.
+3. **Priorities and Deadlines** (`include/priorities.h`, `src/priorities.cpp`) – Assign and update priorities (`Low`, `Medium`, `High`) and deadlines (`YYYY-MM-DD`) with strict calendar date validation, overdue/upcoming detection, sorting, and filtering.
+4. **Reports and Statistics** (`include/reports.h`, `src/reports.cpp`) – Calculate project totals, completion percentage with ASCII progress bar, priority breakdown, deadline overview, and individual user statistics, with text-file report export.
+
+`src/main.cpp` connects all four modules, automatically loads/saves data files, adds a combined task table view, a unified search & filter menu, and a guided **Quick Create Task** flow.
 
 ## Main Features
 
-- **User Management**
-  - Add new users.
-  - Display all users.
-  - Update user information.
-  - Remove users.
-
-- **Task Management**
-  - Create new tasks.
-  - View all tasks.
-  - Edit task information.
-  - Delete tasks.
-  - Assign tasks to users.
-  - Update task status.
-
-- **Priorities and Deadlines**
-  - Set task priorities: Low, Medium, High.
-  - Assign deadlines.
-  - Identify overdue tasks.
-  - Sort tasks by priority or deadline.
-
-- **Reports and Statistics**
-  - Display the total number of tasks.
-  - Count completed and pending tasks.
-  - Calculate task completion percentage.
-  - Display statistics for individual users.
+- **Team Member Management**
+  - Add, display, search by ID, update, and delete team members with validation.
+  - Persist users in `data/users.txt`.
+- **Task Creation & Management**
+  - Create tasks individually (via Task Management) or with full details in one step (**Quick Create Task**).
+  - Assign tasks to existing team members (validated against `UserManager`) or leave unassigned (`0`).
+  - Edit task title, description, assigned user, and status.
+  - Delete tasks (orphaned priority/deadline metadata is automatically cleaned up).
+  - Persist tasks in `data/tasks.txt`.
+- **Task Status Tracking**
+  - Track tasks across three states: **To Do** (`TaskStatus::Pending`), **In Progress** (`TaskStatus::InProgress`), and **Completed** (`TaskStatus::Completed`).
+  - The combined view and Quick Create flow display `Pending` as `To Do` and accept `To Do`, `todo`, `Pending`, or `1`.
+- **Priorities & Deadlines**
+  - Assign and update priorities: `Low`, `Medium`, `High`.
+  - Assign, update, and clear deadlines in `YYYY-MM-DD` format with real Gregorian calendar validation (month lengths and leap years).
+  - Automatically identify **overdue** tasks and **upcoming** deadlines (configurable day window, default `7` days), excluding completed tasks.
+  - Persist priorities and deadlines in `data/priorities.txt`.
+- **Combined View, Search & Filtering**
+  - View all tasks in a unified table showing ID, title, assigned user name, status, priority, deadline, and deadline state (`OVERDUE`, `Today`, days left, or `Done`).
+  - Search by keyword (title or description, case-insensitive).
+  - Filter by assigned user ID, status, priority, overdue tasks, or upcoming deadlines.
+  - Sort tasks by priority (`High → Low`) or deadline (earliest first, undated tasks last).
+- **Progress Tracking & Statistics**
+  - Total users and total tasks, with counts for To Do, In Progress, Completed, and Unassigned tasks.
+  - Overall completion rate displayed with an ASCII progress bar.
+  - Priority breakdown (`High`, `Medium`, `Low`, `Not Set`).
+  - Deadline overview listing overdue and upcoming tasks.
+  - Per-user statistics (assigned, To Do, In Progress, Completed, overdue, completion %).
+  - Export the full formatted report to `data/report.txt`.
 
 ## Technologies Used
 
-- **C++** – Main programming language.
-- **Git** – Version control.
-- **GitHub** – Team collaboration and source code management.
-- **Visual Studio Code** – Code editor.
+- **C++17** – Core language (OOP, STL containers, `<filesystem>`, streams, `<functional>`).
+- **g++ (GCC / MSYS2)** – Compiler (`-std=c++17 -Wall -Wextra -Wpedantic`).
+- **Git & GitHub** – Version control and collaborative Pull Request workflow.
+- **Visual Studio Code** – Development environment.
 
 ## Project Structure
 
-The project will follow this structure:
-
 ```text
 Grupi10/
-│
+├── data/
+│   ├── priorities.txt   # taskId|priority|deadline
+│   ├── tasks.txt        # id|title|description|assignedUserId|status|createdAt
+│   └── users.txt        # id|name|email|role
+├── include/
+│   ├── priorities.h
+│   ├── reports.h
+│   ├── tasks.h
+│   └── users.h
 ├── src/
 │   ├── main.cpp
-│   ├── users.cpp
-│   ├── tasks.cpp
 │   ├── priorities.cpp
-│   └── reports.cpp
-│
-├── include/
-│   ├── users.h
-│   ├── tasks.h
-│   ├── priorities.h
-│   └── reports.h
-│
-├── data/
-│   └── tasks.txt
-│
+│   ├── reports.cpp
+│   ├── tasks.cpp
+│   └── users.cpp
 ├── .gitignore
-├── README.md
-└── LICENSE
+└── README.md
 ```
 
-*Note: Files and folders will be added as development progresses.*
+## How to Compile and Run
 
-## Team Members and Responsibilities
+### 1. Compile
 
-The project is divided into four main modules to ensure that every team member has a clear responsibility.
-
-| Team Member | Responsibility | Main Tasks |
-|---|---|---|
-| Member 1 | User Management | Add, view, update and delete users |
-| Member 2 | Task Management | Create, view, edit, delete and assign tasks |
-| Member 3 | Priorities and Deadlines | Manage priorities, deadlines and overdue tasks |
-| Member 4 | Reports and Statistics | Generate reports and calculate statistics |
-
-Each team member is responsible for implementing, testing and documenting their assigned module.
-
-## Getting Started
-
-### 1. Clone the Repository
+From the `Grupi10` project root:
 
 ```bash
-git clone https://github.com/yllzaazemi/Grupi10.git
+g++ -std=c++17 -Wall -Wextra -Wpedantic src/*.cpp -Iinclude -o task-manager
 ```
 
-### 2. Open the Project Folder
+On Windows PowerShell (explicit source files if wildcard expansion is not used):
 
-```bash
-cd Grupi10
+```powershell
+g++ -std=c++17 -Wall -Wextra -Wpedantic src/main.cpp src/users.cpp src/tasks.cpp src/priorities.cpp src/reports.cpp -Iinclude -o task-manager.exe
 ```
 
-### 3. Create Your Own Branch
+### 2. Run
 
-Before starting work, create a separate branch for your task.
+On Windows:
 
-```bash
-git checkout -b feature/your-module
+```powershell
+.\task-manager.exe
 ```
-
-Example:
-
-```bash
-git checkout -b feature/user-management
-```
-
-### 4. Compile the Project
-
-After the source files and folders have been created, compile the project using:
-
-```bash
-g++ -std=c++17 src/*.cpp -Iinclude -o task-manager
-```
-
-### 5. Run the Application
 
 On macOS or Linux:
 
@@ -130,94 +105,51 @@ On macOS or Linux:
 ./task-manager
 ```
 
-On Windows:
+## How to Use the Application
 
-```bash
-task-manager.exe
+When started, the program automatically loads any existing records from `data/users.txt`, `data/tasks.txt`, and `data/priorities.txt`. Use the Main Menu to navigate:
+
+```text
+========== Main Menu ==========
+1. User Management
+2. Task Management
+3. Priorities and Deadlines
+4. Reports and Statistics
+5. View All Tasks (Combined Details)
+6. Search and Filter Tasks
+7. Quick Create Task (Full Details)
+8. Save All Data
+0. Save and Exit
 ```
 
-## GitHub Collaboration Workflow
+### Recommended Workflow
 
-To keep the project organized, all team members should follow the same workflow.
+1. Add team members under **1. User Management**.
+2. Create tasks with assignee, status, priority, and optional deadline using **7. Quick Create Task (Full Details)** (or manage tasks and metadata separately via options **2** and **3**).
+3. Monitor everything at a glance with **5. View All Tasks (Combined Details)** or narrow results with **6. Search and Filter Tasks**.
+4. Track progress and export a summary via **4. Reports and Statistics**.
+5. Choose **0. Save and Exit** to automatically save all changes to `data/`.
 
-### Step 1 – Get the Latest Changes
+## Data File Formats
 
-Before starting work:
+All data files are UTF-8 plain text using `|` delimiters with `#` comment headers:
 
-```bash
-git checkout main
-git pull origin main
-```
+- `data/users.txt`: `# id|name|email|role`
+- `data/tasks.txt`: `# id|title|description|assignedUserId|status|createdAt`
+- `data/priorities.txt`: `# taskId|priority|deadline`
+- `data/report.txt`: Generated when exporting a report from the Reports menu (ignored by Git).
 
-### Step 2 – Create a Branch
+## Team Information
 
-Each team member should work on their own feature branch.
+Developed collaboratively by **Group 10**:
 
-```bash
-git checkout -b feature/feature-name
-```
-
-### Step 3 – Make Changes
-
-Implement your assigned functionality and test your code before sharing it.
-
-### Step 4 – Commit Your Changes
-
-```bash
-git add .
-git commit -m "Add user management functionality"
-```
-
-Use a clear commit message describing what you changed.
-
-### Step 5 – Push Your Branch
-
-```bash
-git push -u origin feature/feature-name
-```
-
-### Step 6 – Create a Pull Request
-
-- Open the repository on GitHub.
-- Create a Pull Request from your feature branch into `main`.
-- Explain what you implemented.
-- Ask another team member to review your changes.
-- Fix any issues identified during the review.
-- Merge only after the changes have been reviewed and approved by the group.
-
-### Important Team Rules
-
-- Do not work directly on the `main` branch.
-- Each member should use a separate branch for their assigned module.
-- Do not modify another member's module without communicating first.
-- Pull the latest changes before starting new work.
-- Test your code before creating a Pull Request.
-- Use meaningful commit messages.
-- Communicate with the team when changing shared files or function interfaces.
-- Keep the code organized and follow consistent naming conventions.
-
-## Learning Objectives
-
-Through this project, the team aims to improve practical programming and collaboration skills, including:
-
-- Object-Oriented Programming (OOP).
-- Functions and modular programming.
-- Structures, arrays and vectors.
-- File handling.
-- Data organization and manipulation.
-- Problem-solving and debugging.
-- Git and GitHub collaboration.
-- Code review and teamwork.
-
-## Future Improvements
-
-Possible improvements for future versions include:
-
-- Saving and loading data from files.
-- Search and filtering functionality.
-- More advanced reports.
-- Improved user interface.
-- Additional task management features.
+| Team Member | Module | Files |
+|---|---|---|
+| Member 1 | User Management | `include/users.h`, `src/users.cpp`, `data/users.txt` |
+| Member 2 | Task Management | `include/tasks.h`, `src/tasks.cpp`, `data/tasks.txt` |
+| Member 3 | Priorities and Deadlines | `include/priorities.h`, `src/priorities.cpp`, `data/priorities.txt` |
+| Member 4 | Reports and Statistics | `include/reports.h`, `src/reports.cpp` |
+| Integration | Main Application & Docs | `src/main.cpp`, `.gitignore`, `README.md` |
 
 ## Repository
 
@@ -225,5 +157,4 @@ GitHub: https://github.com/yllzaazemi/Grupi10
 
 ---
 
-**Developed by Group 10**  
-C++ Group Project
+**Developed by Group 10** – C++ Group Project
