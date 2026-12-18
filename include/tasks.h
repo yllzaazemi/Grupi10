@@ -83,6 +83,32 @@ public:
                       std::ostream& out = std::cout) const;
     void displayAllTasks(std::ostream& out = std::cout) const;
 
+    // Task search and filtering (also useful for Reports & Statistics).
+    const Task* findTaskById(int taskId) const;
+    Task* findTaskById(int taskId);
+    std::vector<Task> searchTasksByTitle(const std::string& query) const;
+    std::vector<Task> getTasksByUser(int userId) const;
+    std::vector<Task> getTasksByStatus(TaskStatus status) const;
+
+    // Task updates (all fields are validated before saving changes).
+    bool updateTask(int taskId,
+                    const std::string& newTitle,
+                    const std::string& newDescription,
+                    int newAssignedUserId,
+                    TaskStatus newStatus,
+                    const UserValidator& userValidator = nullptr,
+                    std::string* errorMessage = nullptr);
+    bool updateTaskTitle(int taskId,
+                         const std::string& newTitle,
+                         std::string* errorMessage = nullptr);
+    bool updateTaskDescription(int taskId,
+                               const std::string& newDescription,
+                               std::string* errorMessage = nullptr);
+    bool assignTaskToUser(int taskId,
+                          int newUserId,
+                          const UserValidator& userValidator = nullptr,
+                          std::string* errorMessage = nullptr);
+
 private:
     std::vector<Task> tasks_;
     int nextId_ = 1;

@@ -269,4 +269,137 @@ void TaskManager::displayAllTasks(std::ostream& out) const {
     displayTasks(tasks_, "All Tasks", out);
 }
 
+const Task* TaskManager::findTaskById(int taskId) const {
+    if (!isValidTaskId(taskId)) {
+        return nullptr;
+    }
+    const auto it = std::find_if(tasks_.begin(), tasks_.end(),
+                                 [taskId](const Task& task) { return task.id == taskId; });
+    return it == tasks_.end() ? nullptr : &(*it);
+}
+
+Task* TaskManager::findTaskById(int taskId) {
+    if (!isValidTaskId(taskId)) {
+        return nullptr;
+    }
+    const auto it = std::find_if(tasks_.begin(), tasks_.end(),
+                                 [taskId](const Task& task) { return task.id == taskId; });
+    return it == tasks_.end() ? nullptr : &(*it);
+}
+
+std::vector<Task> TaskManager::searchTasksByTitle(const std::string& query) const {
+    const std::string cleanedQuery = toLowerCopy(trimWhitespace(query));
+    if (cleanedQuery.empty()) {
+        return {};
+    }
+
+    std::vector<Task> matches;
+    for (const Task& task : tasks_) {
+        if (toLowerCopy(task.title).find(cleanedQuery) != std::string::npos) {
+            matches.push_back(task);
+        }
+    }
+    return matches;
+}
+
+std::vector<Task> TaskManager::getTasksByUser(int userId) const {
+    std::vector<Task> matches;
+    for (const Task& task : tasks_) {
+        if (task.assignedUserId == userId) {
+            matches.push_back(task);
+        }
+    }
+    return matches;
+}
+
+std::vector<Task> TaskManager::getTasksByStatus(TaskStatus status) const {
+    std::vector<Task> matches;
+    for (const Task& task : tasks_) {
+        if (task.status == status) {
+            matches.push_back(task);
+        }
+    }
+    return matches;
+}
+
+bool TaskManager::updateTask(int taskId,
+                             const std::string& newTitle,
+                             const std::string& newDescription,
+                             int newAssignedUserId,
+                             TaskStatus newStatus,
+                             const UserValidator& userValidator,
+                             std::string* errorMessage) {
+    Task* task = findTaskById(taskId);
+    if (task == nullptr) {
+        setError(errorMessage, "Task with ID " + std::to_string(taskId) + " was not found.");
+        return false;
+    }
+
+    const std::string cleanedTitle = trimWhitespace(newTitle);
+    const std::string cleanedDescription = trimWhitespace(newDescription);
+
+    if (cleanedTitle.empty()) {
+        setError(errorMessage, "Updated task title cannot be empty.");
+        return false;
+    }
+    if (!isValidStatus(newStatus)) {
+        setError(errorMessage, "Invalid task status.");
+        return false;
+    }
+    if (!isValidAssignedUserId(newAssignedUserId, userValidator, errorMessage)) {
+        return false;
+    }
+
+    task->title = cleanedTitle;
+    task->description = cleanedDescription;
+    task->assignedUserId = newAssignedUserId;
+    task->status = newStatus;
+    return true;
+}
+
+bool TaskManager::updateTaskTitle(int taskId,
+                                  const std::string& newTitle,
+                                  std::string* errorMessage) {
+    Task* task = findTaskById(taskId);
+    if (task == nullptr) {
+        setError(errorMessage, "Task with ID " + std::to_string(taskId) + " was not found.");
+        return false;
+    }
+    const std::string cleanedTitle = trimWhitespace(newTitle);
+    if (cleanedTitle.empty()) {
+        setError(errorMessage, "Updated task title cannot be empty.");
+        return false;
+    }
+    task->title = cleanedTitle;
+    return true;
+}
+
+bool TaskManager::updateTaskDescription(int taskId,
+                                        const std::string& newDescription,
+                                        std::string* errorMessage) {
+    Task* task = findTaskById(taskId);
+    if (task == nullptr) {
+        setError(errorMessage, "Task with ID " + std::to_string(taskId) + " was not found.");
+        return false;
+    }
+    task->description = trimWhitespace(newDescription);
+    return true;
+}
+
+bool TaskManager::assignTaskToUser(int taskId,
+                                   int newUserId,
+                                   const UserValidator& userValidator,
+                                   std::string* errorMessage) {
+    Task* task = findTaskById(taskId);
+    if (task == nullptr) {
+        setError(errorMessage, "Task with ID " + std::to_string(taskId) + " was not found.");
+        return false;
+    }
+    if (!isValidAssignedUserId(newUserId, userValidator, errorMessage)) {
+        return false;
+    }
+    task->assignedUserId = newUserId;
+    return true;
+}
+
 }  // namespace grupi10
