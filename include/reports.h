@@ -22,6 +22,7 @@ struct ProjectStatistics {
     std::size_t pendingTasks = 0;     // To Do (TaskStatus::Pending)
     std::size_t inProgressTasks = 0;
     std::size_t completedTasks = 0;
+    std::size_t unfinishedTasks = 0;  // Pending + In Progress
     std::size_t unassignedTasks = 0;
 
     std::size_t lowPriorityTasks = 0;
@@ -29,11 +30,17 @@ struct ProjectStatistics {
     std::size_t highPriorityTasks = 0;
     std::size_t unsetPriorityTasks = 0;
 
+    double lowPriorityPercentage = 0.0;
+    double mediumPriorityPercentage = 0.0;
+    double highPriorityPercentage = 0.0;
+    double unsetPriorityPercentage = 0.0;
+
     std::size_t tasksWithDeadlines = 0;
     std::size_t overdueTasks = 0;
     std::size_t upcomingTasks = 0;
 
     double completionPercentage = 0.0;
+    double unfinishedPercentage = 0.0;
 };
 
 // Task breakdown for an individual team member.
@@ -45,8 +52,18 @@ struct UserStatistics {
     std::size_t pendingTasks = 0;     // To Do
     std::size_t inProgressTasks = 0;
     std::size_t completedTasks = 0;
+    std::size_t unfinishedTasks = 0;  // Pending + In Progress
     std::size_t highPriorityTasks = 0;
     std::size_t overdueTasks = 0;
+    double completionPercentage = 0.0;
+};
+
+// Breakdown of tasks created on a given date (reuses Task::createdAt).
+struct CreationDateStatistics {
+    std::string date;  // YYYY-MM-DD, or "(unknown)" when empty
+    std::size_t createdTasks = 0;
+    std::size_t completedTasks = 0;
+    std::size_t unfinishedTasks = 0;
     double completionPercentage = 0.0;
 };
 
@@ -61,6 +78,13 @@ std::vector<UserStatistics> calculateUserStatistics(const UserManager& users,
                                                     const TaskManager& tasks,
                                                     const PriorityManager& priorities,
                                                     const std::string& referenceDate = "");
+
+// Returns the user(s) with the highest number of completed tasks.
+// Returns an empty vector if there are no users or no completed tasks.
+std::vector<UserStatistics> findTopPerformers(const std::vector<UserStatistics>& userStats);
+
+// Groups tasks by Task::createdAt and counts created vs. completed tasks per date.
+std::vector<CreationDateStatistics> calculateCreationDateStatistics(const TaskManager& tasks);
 
 // Formatted ASCII progress bar helper (e.g. "[############--------] 60.0%").
 std::string formatProgressBar(double percentage, std::size_t width = 20);
@@ -80,6 +104,9 @@ void displayDeadlineOverview(const TaskManager& tasks,
 
 void displayUserStatistics(const std::vector<UserStatistics>& userStats,
                            std::ostream& out = std::cout);
+
+void displayCreationDateReport(const std::vector<CreationDateStatistics>& creationStats,
+                               std::ostream& out = std::cout);
 
 void displayFullReport(const UserManager& users,
                        const TaskManager& tasks,

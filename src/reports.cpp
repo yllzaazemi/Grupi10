@@ -7,6 +7,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <sstream>
 
 namespace grupi10 {
@@ -127,7 +128,14 @@ ProjectStatistics calculateProjectStatistics(const UserManager& users,
         }
     }
 
+    stats.unfinishedTasks = stats.pendingTasks + stats.inProgressTasks;
     stats.completionPercentage = computePercentage(stats.completedTasks, stats.totalTasks);
+    stats.unfinishedPercentage = computePercentage(stats.unfinishedTasks, stats.totalTasks);
+
+    stats.lowPriorityPercentage = computePercentage(stats.lowPriorityTasks, stats.totalTasks);
+    stats.mediumPriorityPercentage = computePercentage(stats.mediumPriorityTasks, stats.totalTasks);
+    stats.highPriorityPercentage = computePercentage(stats.highPriorityTasks, stats.totalTasks);
+    stats.unsetPriorityPercentage = computePercentage(stats.unsetPriorityTasks, stats.totalTasks);
     return stats;
 }
 
@@ -173,10 +181,56 @@ std::vector<UserStatistics> calculateUserStatistics(const UserManager& users,
             }
         }
 
+        entry.unfinishedTasks = entry.pendingTasks + entry.inProgressTasks;
         entry.completionPercentage = computePercentage(entry.completedTasks, entry.totalAssigned);
         results.push_back(entry);
     }
 
+    return results;
+}
+
+std::vector<UserStatistics> findTopPerformers(const std::vector<UserStatistics>& userStats) {
+    std::size_t maxCompleted = 0;
+    for (const auto& entry : userStats) {
+        if (entry.completedTasks > maxCompleted) {
+            maxCompleted = entry.completedTasks;
+        }
+    }
+
+    std::vector<UserStatistics> topPerformers;
+    if (maxCompleted == 0) {
+        return topPerformers;
+    }
+
+    for (const auto& entry : userStats) {
+        if (entry.completedTasks == maxCompleted) {
+            topPerformers.push_back(entry);
+        }
+    }
+    return topPerformers;
+}
+
+std::vector<CreationDateStatistics> calculateCreationDateStatistics(const TaskManager& tasks) {
+    std::map<std::string, CreationDateStatistics> grouped;
+    for (const auto& task : tasks.getAllTasks()) {
+        const std::string key = task.createdAt.empty() ? "(unknown)" : task.createdAt;
+        CreationDateStatistics& entry = grouped[key];
+        entry.date = key;
+        ++entry.createdTasks;
+        if (task.status == TaskStatus::Completed) {
+            ++entry.completedTasks;
+        } else {
+            ++entry.unfinishedTasks;
+        }
+    }
+
+    std::vector<CreationDateStatistics> results;
+    results.reserve(grouped.size());
+    for (auto& pair : grouped) {
+        pair.second.completionPercentage =
+            computePercentage(pair.second.completedTasks, pair.second.createdTasks);
+        results.push_back(std::move(pair.second));
+    }
     return results;
 }
 
@@ -194,22 +248,50 @@ std::string formatProgressBar(double percentage, std::size_t width) {
 }
 
 void displayProjectSummary(const ProjectStatistics& stats, std::ostream& out) {
+    std::ostringstream unfinishedPct;
+    unfinishedPct << std::fixed << std::setprecision(1) << stats.unfinishedPercentage << '%';
+
     out << "\n=== Project Summary & Progress ===\n"
         << "Total Team Members : " << stats.totalUsers << '\n'
         << "Total Tasks        : " << stats.totalTasks << '\n'
         << "  To Do (Pending)  : " << stats.pendingTasks << '\n'
         << "  In Progress      : " << stats.inProgressTasks << '\n'
         << "  Completed        : " << stats.completedTasks << '\n'
+        << "  Unfinished       : " << stats.unfinishedTasks << " (" << unfinishedPct.str() << ")\n"
         << "  Unassigned       : " << stats.unassignedTasks << '\n'
+        << "  Overdue          : " << stats.overdueTasks << '\n'
         << "Completion Rate    : " << formatProgressBar(stats.completionPercentage) << '\n';
 }
 
 void displayPriorityBreakdown(const ProjectStatistics& stats, std::ostream& out) {
-    out << "\n=== Priority Breakdown ===\n"
-        << "High Priority      : " << stats.highPriorityTasks << '\n'
-        << "Medium Priority    : " << stats.mediumPriorityTasks << '\n'
-        << "Low Priority       : " << stats.lowPriorityTasks << '\n'
-        << "Priority Not Set   : " << stats.unsetPriorityTasks << '\n';
+    auto writeRow = [&out](const std::string& label, std::size_t count, double percentage) {
+        std::ostringstream pct;
+        pct << std::fixed << std::setprecision(1) << percentage << '%';
+
+        out << std::left
+            << std::setw(18) << label
+            << std::setw(8) << count
+            << std::setw(10) << pct.str()
+            << formatProgressBar(percentage, 15) << '\n';
+    };
+
+    out << "\n=== Priority Breakdown ===\n";
+    if (stats.totalTasks == 0) {
+        out << "No tasks available to analyze by priority.\n";
+        return;
+    }
+
+    out << std::left
+        << std::setw(18) << "Priority"
+        << std::setw(8) << "Count"
+        << std::setw(10) << "Share"
+        << "Distribution" << '\n'
+        << std::string(60, '-') << '\n';
+
+    writeRow("High Priority", stats.highPriorityTasks, stats.highPriorityPercentage);
+    writeRow("Medium Priority", stats.mediumPriorityTasks, stats.mediumPriorityPercentage);
+    writeRow("Low Priority", stats.lowPriorityTasks, stats.lowPriorityPercentage);
+    writeRow("Priority Not Set", stats.unsetPriorityTasks, stats.unsetPriorityPercentage);
 }
 
 void displayDeadlineOverview(const TaskManager& tasks,
@@ -297,6 +379,46 @@ void displayUserStatistics(const std::vector<UserStatistics>& userStats,
             << std::setw(8) << entry.overdueTasks
             << pct.str() << '\n';
     }
+
+    const std::vector<UserStatistics> topPerformers = findTopPerformers(userStats);
+    out << "\nTop Performer(s) (Most Completed Tasks):\n";
+    if (topPerformers.empty()) {
+        out << "  No completed tasks recorded yet.\n";
+    } else {
+        for (const auto& performer : topPerformers) {
+            out << "  - " << performer.userName << " (#" << performer.userId << "): "
+                << performer.completedTasks << " completed task(s)\n";
+        }
+    }
+}
+
+void displayCreationDateReport(const std::vector<CreationDateStatistics>& creationStats,
+                               std::ostream& out) {
+    out << "\n=== Created vs. Completed Tasks (by Creation Date) ===\n";
+    if (creationStats.empty()) {
+        out << "No tasks available to analyze by creation date.\n";
+        return;
+    }
+
+    out << std::left
+        << std::setw(14) << "Created Date"
+        << std::setw(10) << "Created"
+        << std::setw(10) << "Done"
+        << std::setw(12) << "Unfinished"
+        << "Completion" << '\n'
+        << std::string(60, '-') << '\n';
+
+    for (const auto& entry : creationStats) {
+        std::ostringstream pct;
+        pct << std::fixed << std::setprecision(1) << entry.completionPercentage << '%';
+
+        out << std::left
+            << std::setw(14) << entry.date
+            << std::setw(10) << entry.createdTasks
+            << std::setw(10) << entry.completedTasks
+            << std::setw(12) << entry.unfinishedTasks
+            << pct.str() << '\n';
+    }
 }
 
 void displayFullReport(const UserManager& users,
@@ -318,6 +440,7 @@ void displayFullReport(const UserManager& users,
     displayProjectSummary(projectStats, out);
     displayPriorityBreakdown(projectStats, out);
     displayDeadlineOverview(tasks, priorities, effectiveDate, upcomingDays, out);
+    displayCreationDateReport(calculateCreationDateStatistics(tasks), out);
     displayUserStatistics(userStats, out);
     out << "============================================================\n";
 }
